@@ -1,0 +1,6 @@
+flask>=3.0
+gunicorn>=22.0
+tensorflow>=2.16
+scikit-learn
+pandas
+numpy

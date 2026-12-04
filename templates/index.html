@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>J&amp;K Transformer Overload Predictor</title>
+<style>
+  :root { --bg:#f4f6fa; --card:#fff; --text:#1c2430; --muted:#657083; --line:#d9dfe8; --accent:#1f5eff;
+          --ok:#12a150; --warn:#e69100; --crit:#d92d20; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0f1520; --card:#18212f; --text:#e8edf5; --muted:#93a0b4; --line:#2a3548; --accent:#5b8cff; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:28px 20px 8px; text-align:center; }
+  header h1 { margin:0 0 6px; font-size:1.6rem; }
+  header p { margin:0; color:var(--muted); }
+  main { max-width:1050px; margin:20px auto 50px; padding:0 16px; display:grid; gap:20px; grid-template-columns:1.6fr 1fr; }
+  @media (max-width:860px){ main { grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; }
+  .card h2 { margin:0 0 14px; font-size:1.05rem; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:12px 14px; }
+  label { display:block; font-size:.78rem; color:var(--muted); margin-bottom:4px; }
+  input, select { width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:8px;
+                  background:var(--bg); color:var(--text); font-size:.95rem; }
+  input:focus, select:focus { outline:2px solid var(--accent); border-color:transparent; }
+  .actions { display:flex; gap:10px; margin-top:18px; flex-wrap:wrap; }
+  button { padding:11px 20px; border:0; border-radius:9px; font-size:.95rem; cursor:pointer; font-weight:600; }
+  #go { background:var(--accent); color:#fff; }
+  #go:disabled { opacity:.6; cursor:wait; }
+  .ghost { background:transparent; color:var(--text); border:1px solid var(--line); }
+  #placeholder { color:var(--muted); }
+  .metric { display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px solid var(--line); }
+  .metric:last-child { border-bottom:0; }
+  .metric span:first-child { color:var(--muted); }
+  .metric b { text-align:right; }
+  .badge { display:inline-block; padding:3px 10px; border-radius:99px; color:#fff; font-size:.82rem; font-weight:600; }
+  .ok { background:var(--ok); } .warn { background:var(--warn); } .crit { background:var(--crit); }
+  .err { background:rgba(217,45,32,.12); color:var(--crit); border:1px solid var(--crit); padding:10px 12px; border-radius:8px; }
+  .bar { height:10px; background:var(--line); border-radius:99px; overflow:hidden; margin:6px 0 2px; }
+  .bar > div { height:100%; transition:width .4s; }
+</style>
+</head>
+<body>
+<header>
+  <h1>⚡ J&amp;K Transformer Overload Predictor</h1>
+  <p>KPDCL / JPDCL distribution transformers: load forecast, failure risk and recommended grid action</p>
+</header>
+
+<main>
+  <section class="card">
+    <h2>Transformer &amp; conditions</h2>
+    <div class="grid" id="form">
+      <div><label>Utility</label>
+        <select id="utility_corp">{% for o in options.utility_corp %}<option>{{ o }}</option>{% endfor %}</select></div>
+      <div><label>Division</label>
+        <select id="division">{% for o in options.division %}<option>{{ o }}</option>{% endfor %}</select></div>
+      <div><label>Metering type</label>
+        <select id="metering_type">{% for o in options.metering_type %}<option>{{ o }}</option>{% endfor %}</select></div>
+      <div><label>Season regime</label>
+        <select id="season_regime">{% for o in options.season_regime %}<option>{{ o }}</option>{% endfor %}</select></div>
+
+      <div><label>Transformer capacity (kVA)</label><input type="number" id="transformer_capacity_kva" value="100" step="any"></div>
+      <div><label>Connected consumers</label><input type="number" id="connected_consumers" value="215" step="any"></div>
+      <div><label>Unregistered heating load (%)</label><input type="number" id="unregistered_heating_load_est_pct" value="46" step="any"></div>
+      <div><label>Month (1-12)</label><input type="number" id="month" value="3" min="1" max="12"></div>
+      <div><label>Hour of day (0-23)</label><input type="number" id="hour_of_day" value="11" min="0" max="23"></div>
+      <div><label>Ambient temperature (°C)</label><input type="number" id="ambient_temp_c" value="12.1" step="any"></div>
+      <div><label>Snowfall active</label>
+        <select id="snowfall_active_flag"><option value="0">No</option><option value="1">Yes</option></select></div>
+      <div><label>Current draw (A)</label><input type="number" id="current_draw_amps" value="66.2" step="any"></div>
+      <div><label>Voltage (kV)</label><input type="number" id="voltage_kv" value="11.15" step="any"></div>
+      <div><label>Oil top temperature (°C)</label><input type="number" id="oil_top_temp_c" value="57.2" step="any"></div>
+      <div><label>Historical burnout count</label><input type="number" id="historical_burnout_count" value="5" step="1"></div>
+      <div><label>Ambient humidity (%)</label><input type="number" id="ambient_humidity_pct" value="80" step="any"></div>
+    </div>
+    <div class="actions">
+      <button id="go" onclick="predict()">Predict</button>
+      <button class="ghost" onclick="resetForm()">Reset example</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Prediction</h2>
+    <div id="placeholder">Fill in the form and press <b>Predict</b>.</div>
+    <div id="result" hidden></div>
+  </section>
+</main>
+
+<script>
+const FIELDS = ['utility_corp','division','metering_type','season_regime','transformer_capacity_kva',
+  'connected_consumers','unregistered_heating_load_est_pct','month','hour_of_day','ambient_temp_c',
+  'snowfall_active_flag','current_draw_amps','voltage_kv','oil_top_temp_c','historical_burnout_count',
+  'ambient_humidity_pct'];
+const DEFAULTS = {}; FIELDS.forEach(f => DEFAULTS[f] = document.getElementById(f).value);
+
+function resetForm(){ FIELDS.forEach(f => document.getElementById(f).value = DEFAULTS[f]); }
+
+function tone(label){
+  const s = label.toLowerCase();
+  if (s.includes('critical') || s.includes('emergency')) return 'crit';
+  if (s.includes('warning') || s.includes('curtail')) return 'warn';
+  return 'ok';
+}
+const pretty = s => s.replace(/_/g,' ');
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+async function predict(){
+  const btn = document.getElementById('go'), box = document.getElementById('result');
+  const payload = {}; FIELDS.forEach(f => payload[f] = document.getElementById(f).value);
+  btn.disabled = true; btn.textContent = 'Predicting…';
+  try {
+    const res = await fetch('/predict', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+    const d = await res.json();
+    document.getElementById('placeholder').hidden = true; box.hidden = false;
+    if (!res.ok){ box.innerHTML = '<div class="err">' + esc(d.error || 'Request failed') + '</div>'; return; }
+    const load = d.predicted_transformer_load_pct;
+    const barColor = load > 125 ? 'var(--crit)' : load > 100 ? 'var(--warn)' : 'var(--ok)';
+    box.innerHTML = `
+      <div class="metric"><span>Peak demand</span><b>${d.predicted_peak_demand_kw} kW</b></div>
+      <div class="metric" style="display:block"><div style="display:flex;justify-content:space-between">
+        <span style="color:var(--muted)">Transformer load</span><b>${load}%</b></div>
+        <div class="bar"><div style="width:${Math.min(Math.max(load,0),200)/2}%;background:${barColor}"></div></div></div>
+      <div class="metric"><span>Failure risk</span><b><span class="badge ${tone(d.predicted_transformer_failure_risk)}">${esc(pretty(d.predicted_transformer_failure_risk))}</span><br><small style="color:var(--muted)">confidence ${(d.failure_risk_confidence*100).toFixed(1)}%</small></b></div>
+      <div class="metric"><span>Overload alert</span><b><span class="badge ${d.is_overload_alert ? 'crit':'ok'}">${d.is_overload_alert ? 'ALERT' : 'No alert'}</span><br><small style="color:var(--muted)">probability ${(d.overload_alert_probability*100).toFixed(1)}%</small></b></div>
+      <div class="metric"><span>Recommended action</span><b><span class="badge ${tone(d.predicted_recommended_grid_action)}">${esc(pretty(d.predicted_recommended_grid_action))}</span><br><small style="color:var(--muted)">confidence ${(d.grid_action_confidence*100).toFixed(1)}%</small></b></div>`;
+  } catch (e) {
+    document.getElementById('placeholder').hidden = true; box.hidden = false;
+    box.innerHTML = '<div class="err">Could not reach the server.</div>';
+  } finally { btn.disabled = false; btn.textContent = 'Predict'; }
+}
+</script>
+</body>
+</html>
